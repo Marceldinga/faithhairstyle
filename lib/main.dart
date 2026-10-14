@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -2181,7 +2181,7 @@ class FaithiPublicPages {
 // - Uses the current Supabase chat-assistant Edge Function
 // - Voice input + TTS output
 // - Live Supabase services/colors for UI + booking
-// - Uses existing Hugging Face Qwen3-8B backend
+// - Uses the current Supabase Edge Function with server-side AI model selection
 // - One-model AI path only
 // - Displays real service images returned/matched from Supabase
 // - Preserves conversation history and customer preferences
@@ -2445,11 +2445,17 @@ class _FaithAICopilotPanelState extends State<FaithAICopilotPanel> {
   // speech-recognition callbacks cannot keep writing into the text box.
   int _speechSession = 0;
 
+  // Keep discovery prompts useful without permanently shrinking the chat.
+  // Prompts begin expanded and collapse as soon as the visitor sends a message.
+  bool _showPromptSuggestions = true;
+
   @override
   void initState() {
     super.initState();
     _controller = FaithCopilotController.instance;
     _controller.addListener(_onControllerChanged);
+    // Existing conversations reopen with more space for the chat history.
+    _showPromptSuggestions = !_controller.hasChatHistory;
     _initializeSpeech();
 
     if (_controller.services.isEmpty) {
@@ -2613,6 +2619,11 @@ class _FaithAICopilotPanelState extends State<FaithAICopilotPanel> {
     final text = (preset ?? _textController.text).trim();
     if (text.isEmpty || _controller.isLoading) return;
 
+    // Make room for the conversation after the visitor selects or types a prompt.
+    if (_showPromptSuggestions && mounted) {
+      setState(() => _showPromptSuggestions = false);
+    }
+
     // CRITICAL:
     // Stop browser speech recognition BEFORE the message is submitted.
     // Otherwise it can continue listening and transcribe Faithi's own voice.
@@ -2705,7 +2716,7 @@ class _FaithAICopilotPanelState extends State<FaithAICopilotPanel> {
           child: Column(
             children: [
               _buildHeader(),
-              _buildQuickActions(),
+              _buildQuickActions(panelHeight: height),
               const Divider(height: 1, color: AppColors.borderLight),
               Expanded(
                 child: ListView.builder(
@@ -2840,63 +2851,190 @@ class _FaithAICopilotPanelState extends State<FaithAICopilotPanel> {
     );
   }
 
-  Widget _buildQuickActions() {
-    return SizedBox(
-      height: 83,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(13, 7, 12, 1),
-            child: Text(
-              'YOU’RE ON ${_controller.activePageTitle.toUpperCase()} • ASK ABOUT THIS PAGE',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: AppColors.muted,
-                fontSize: 10,
-                fontWeight: FontWeight.w800,
-                letterSpacing: .35,
+  Widget _buildQuickActions({required double panelHeight}) {
+    final questions = <FaithiSuggestedQuestion>[
+      ..._controller.suggestedQuestions,
+      const FaithiSuggestedQuestion(
+        'quick_photo',
+        'See a hairstyle photo',
+        'Show one real salon photo of the style we are discussing.',
+      ),
+      FaithiSuggestedQuestion(
+        'quick_book',
+        _controller.hasSubmittedBooking ? 'Make another booking' : 'Book a style',
+        _controller.hasSubmittedBooking
+            ? 'I want to make a new booking.'
+            : 'I am ready to book the hairstyle we selected.',
+      ),
+    ];
+
+    // A compact viewport must still leave room for the actual chat and input.
+    final listHeight = math.min(218.0, math.max(66.0, panelHeight - 420.0));
+
+    return Container(
+      decoration: const BoxDecoration(
+        color: Color(0xFFF5F8FC),
+        border: Border(
+          bottom: BorderSide(color: AppColors.borderLight),
+        ),
+      ),
+      child: AnimatedSize(
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeInOut,
+        alignment: Alignment.topCenter,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: () {
+                  setState(() {
+                    _showPromptSuggestions = !_showPromptSuggestions;
+                  });
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 11,
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.auto_awesome_rounded,
+                        color: AppColors.royalBlue,
+                        size: 19,
+                      ),
+                      const SizedBox(width: 9),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'TRY A PROMPT',
+                              style: TextStyle(
+                                color: AppColors.navy,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: .6,
+                              ),
+                            ),
+                            Text(
+                              _showPromptSuggestions
+                                  ? 'On ${_controller.activePageTitle} • Tap any question'
+                                  : 'Tap to explore suggested questions',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: AppColors.muted,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Text(
+                        _showPromptSuggestions ? 'Hide' : 'Show',
+                        style: const TextStyle(
+                          color: AppColors.royalBlue,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(width: 3),
+                      Icon(
+                        _showPromptSuggestions
+                            ? Icons.keyboard_arrow_up_rounded
+                            : Icons.keyboard_arrow_down_rounded,
+                        color: AppColors.royalBlue,
+                        size: 22,
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
-          ),
-          Expanded(
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              children: [
-                for (final item in _controller.suggestedQuestions) ...[
-                  _QuickChip(
-                    label: item.label,
-                    icon: Icons.auto_awesome_rounded,
-                    onTap: () => _sendMessage(item.message),
-                    isLoading: _controller.isLoading,
-                  ),
-                  const SizedBox(width: 7),
-                ],
-                _QuickChip(
-                  label: 'Show 1 photo',
-                  icon: Icons.photo_outlined,
-                  onTap: () => _sendMessage(
-                    'Show one real salon photo of the style we are discussing.',
-                  ),
-                  isLoading: _controller.isLoading,
+            if (_showPromptSuggestions)
+              SizedBox(
+                height: listHeight,
+                child: ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                  scrollDirection: Axis.vertical,
+                  physics: const ClampingScrollPhysics(),
+                  itemCount: questions.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  itemBuilder: (context, index) {
+                    return _buildVerticalPrompt(questions[index]);
+                  },
                 ),
-                const SizedBox(width: 7),
-                _QuickChip(
-                  label: _controller.hasSubmittedBooking ? 'New booking' : 'Book',
-                  icon: Icons.calendar_month_rounded,
-                  onTap: () => _sendMessage(
-                    _controller.hasSubmittedBooking
-                        ? 'I want to make a new booking.'
-                        : 'I am ready to book the hairstyle we selected.',
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildVerticalPrompt(FaithiSuggestedQuestion question) {
+    final icon = question.id == 'quick_photo'
+        ? Icons.photo_outlined
+        : question.id == 'quick_book'
+            ? Icons.calendar_month_rounded
+            : Icons.chat_bubble_outline_rounded;
+
+    return Semantics(
+      button: true,
+      label: 'Ask Faithi: ${question.message}',
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(13),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(13),
+          onTap: _controller.isLoading
+              ? null
+              : () => _sendMessage(question.message),
+          child: Ink(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(13),
+              border: Border.all(color: AppColors.borderLight),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEAF2FC),
+                    borderRadius: BorderRadius.circular(10),
                   ),
-                  isLoading: _controller.isLoading,
+                  child: Icon(icon, size: 17, color: AppColors.royalBlue),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    question.message,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AppColors.navy,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      height: 1.3,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 5),
+                const Icon(
+                  Icons.arrow_forward_ios_rounded,
+                  size: 13,
+                  color: AppColors.royalBlue,
                 ),
               ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -3347,43 +3485,6 @@ class _MarkdownText extends StatelessWidget {
 }
 
 // ============================================================
-// 9. QUICK CHIP
-// ============================================================
-
-class _QuickChip extends StatelessWidget {
-  const _QuickChip({
-    required this.label,
-    required this.icon,
-    required this.onTap,
-    required this.isLoading,
-  });
-
-  final String label;
-  final IconData icon;
-  final VoidCallback onTap;
-  final bool isLoading;
-
-  @override
-  Widget build(BuildContext context) {
-    return ActionChip(
-      avatar: Icon(icon, size: 17, color: AppColors.deepGold),
-      label: Text(label),
-      onPressed: isLoading ? null : onTap,
-      backgroundColor: Colors.white,
-      side: const BorderSide(color: AppColors.borderGold),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-      ),
-      labelStyle: const TextStyle(
-        color: AppColors.navy,
-        fontSize: 12,
-        fontWeight: FontWeight.w800,
-      ),
-    );
-  }
-}
-
-// ============================================================
 // 10. VOICE PULSE
 // ============================================================
 
@@ -3505,7 +3606,7 @@ class _TypingIndicatorState extends State<_TypingIndicator>
 }
 
 // ============================================================
-// 12. CONTROLLER — SUPABASE EDGE FUNCTION + QWEN + NATURAL VOICE
+// 12. CONTROLLER — SUPABASE EDGE FUNCTION + SERVER-SIDE AI + NATURAL VOICE
 // ============================================================
 
 class FaithCopilotController extends ChangeNotifier {
@@ -3526,8 +3627,7 @@ class FaithCopilotController extends ChangeNotifier {
   // Deployed Supabase Edge Function.
   static const String _edgeFunctionName = 'chat-assistant';
 
-  // The Edge Function currently routes Faithi to Qwen3-8B on Hugging Face.
-  static const String _primaryModel = 'Qwen/Qwen3-8B:fastest';
+  // Hugging Face model selection is managed by the Supabase Edge Function.
 
   final SupabaseClient _supabase = Supabase.instance.client;
   final FlutterTts _tts = FlutterTts();
@@ -3549,8 +3649,8 @@ class FaithCopilotController extends ChangeNotifier {
     final combined = <FaithiSuggestedQuestion>[
       FaithiSuggestedQuestion('page_explain', 'About this page',
           'What can I do on the ${activePageTitle} page? Explain what this page shows.'),
-      if (_serverQuestionsPageId == _activePageId) ..._serverPageQuestions,
       ...FaithiPublicPages.questionsFor(_activePageId),
+      if (_serverQuestionsPageId == _activePageId) ..._serverPageQuestions,
     ];
     final seen = <String>{};
     return combined.where((question) => seen.add(question.message)).take(5).toList();
@@ -7055,7 +7155,7 @@ class _BookingPageState extends State<BookingPage> {
                         final services = snap.data ?? [];
 
                         return DropdownButtonFormField<String>(
-                          value: selectedService == null
+                          initialValue: selectedService == null
                               ? null
                               : selectedService!['id'].toString(),
                           decoration: const InputDecoration(
@@ -7106,7 +7206,7 @@ class _BookingPageState extends State<BookingPage> {
                         }
 
                         return DropdownButtonFormField<String>(
-                          value: selectedHairColorCode,
+                          initialValue: selectedHairColorCode,
                           decoration: const InputDecoration(
                             labelText: 'Hair color code optional',
                             prefixIcon: Icon(Icons.palette_rounded),
