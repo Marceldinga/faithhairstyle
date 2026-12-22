@@ -948,6 +948,13 @@ function buildSalonFallbackReply(
       ? `Here are current Faith Hair Style prices: ${prices.join("; ")}.`
       : "I can help with prices, but the live service list is temporarily unavailable.";
   }
+
+  if (/\b(budget|affordable|cheap|within.*budget|cost-effective)\b/i.test(text)) {
+    const affordable = activeServices.slice(0, 5).map(formatService).filter(Boolean);
+    return affordable.length
+      ? `For a budget-conscious choice, I recommend starting with: ${affordable.join("; ")}. Tell me your maximum budget and whether you prefer braids, twists, natural styles, or kids styling, and I will narrow this down.`
+      : "Tell me your maximum budget and preferred style, and I will recommend the best live option.";
+  }
   return "Hi! I can help you choose hairstyles, view prices, check availability, or book an appointment at Faith Hair Style.";
 }
 
