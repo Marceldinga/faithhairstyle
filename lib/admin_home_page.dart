@@ -32,7 +32,23 @@ class _AdminHomePageState extends State<AdminHomePage> {
   @override
   void initState() {
     super.initState();
-    loadAdminData();
+    final user = supabase.auth.currentUser;
+    final role = user?.appMetadata['role']?.toString().toLowerCase();
+    final roles = user?.appMetadata['roles'];
+    final hasOwnerRole = role == 'owner' ||
+        role == 'admin' ||
+        (roles is List &&
+            roles.any((value) =>
+                value.toString().toLowerCase() == 'owner' ||
+                value.toString().toLowerCase() == 'admin'));
+    if (user == null || !hasOwnerRole) {
+      setState(() {
+        loading = false;
+        error = 'Owner authentication is required.';
+      });
+    } else {
+      loadAdminData();
+    }
   }
 
   Future<void> loadAdminData() async {
