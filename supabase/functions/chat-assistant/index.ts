@@ -942,14 +942,12 @@ function buildSalonFallbackReply(
       ? `I would be happy to help you choose. Based on your current options, I recommend considering ${recommendations.join("; ")}. Each option has a different duration and maintenance level. Tell me your preferred length, budget, and how long you want the style to last, and I will narrow this down for you.`
       : "I can help you choose a protective style. Tell me your preferred length, budget, maintenance level, and whether you have sensitive edges.";
   }
-
   if (/\b(price|cost|how much)\b/i.test(text)) {
     const prices = activeServices.slice(0, 6).map(formatService).filter(Boolean);
     return prices.length
       ? `Here are current Faith Hair Style prices: ${prices.join("; ")}.`
       : "I can help with prices, but the live service list is temporarily unavailable.";
   }
-
   return "Hi! I can help you choose hairstyles, view prices, check availability, or book an appointment at Faith Hair Style.";
 }
 
