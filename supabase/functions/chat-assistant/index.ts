@@ -4428,6 +4428,94 @@ Deno.serve(async (req) => {
           ? body.context.customer_preferences
           : {};
 
+    const normalizedFollowupMessage =
+      customerMessage.toLowerCase().trim();
+    const followupCommand =
+      normalizedFollowupMessage === "stop" ||
+      normalizedFollowupMessage === "unsubscribe" ||
+      normalizedFollowupMessage === "cancel";
+
+    if (followupCommand) {
+      const phone = cleanString(body.customer_phone);
+      const email = cleanString(body.customer_email);
+
+      if (phone || email) {
+        let preferenceQuery = supabase
+          .from("customer_preferences")
+          .update({
+            unsubscribed_at: new Date().toISOString(),
+            consent_followup: false,
+            consent_marketing: false,
+            updated_at: new Date().toISOString(),
+          });
+
+        if (phone) {
+          preferenceQuery = preferenceQuery.eq("phone", phone);
+        } else {
+          preferenceQuery = preferenceQuery.eq("email", email);
+        }
+        await preferenceQuery;
+      }
+
+      await supabase
+        .from("followup_messages")
+        .update({
+          status: "opted_out",
+          response: "STOP",
+          response_received_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        })
+        .or(
+          phone
+            ? `provider_message_id.eq.${phone}`
+            : email
+              ? `provider_message_id.eq.${email}`
+              : "id.is.null",
+        );
+
+      return jsonResponse({
+        reply:
+          "You have been unsubscribed from FaithHairStyle automated follow-ups. You will not receive another promotional or rebooking message.",
+        meta: {
+          followup: "opted_out",
+          intent: "unsubscribe",
+        },
+      });
+    }
+
+    if (/^(not now|not ready|not interested|maybe later)$/i.test(normalizedFollowupMessage)) {
+      return jsonResponse({
+        reply:
+          "Understood — I will respect your decision and will not pressure you. You can contact us whenever you are ready.",
+        meta: {
+          followup: "deferred",
+          intent: "not_ready",
+        },
+      });
+    }
+
+    if (
+      /\b(complaint|bad service|unsatisfied|dissatisfied|refund|damage|hurt|pain)\b/i
+        .test(normalizedFollowupMessage)
+    ) {
+      return jsonResponse({
+        reply:
+          "I am sorry about your experience. This concern needs personal attention from the salon owner. Please share the best phone number and a short description, and I will flag it for owner follow-up.",
+        meta: {
+          followup: "escalated",
+          intent: "complaint",
+          escalate_to_owner: true,
+        },
+      });
+    }
+
+    if (
+      /^(ready|yes|i want to (book|rebook|refresh)|book (me|it)|schedule)/i
+        .test(normalizedFollowupMessage)
+    ) {
+      // Continue through the normal deterministic booking flow below.
+    }
+
     // ========================================================
     // CURRENT FLUTTER PAGE + PUBLIC WEBSITE INDEX
     // ========================================================
