@@ -3,3 +3,9 @@ enabled = true
 verify_jwt = true
 import_map = "./functions/chat-assistant/deno.json"
 entrypoint = "./functions/chat-assistant/index.ts"
+
+[functions.follow-up-scheduler]
+enabled = true
+verify_jwt = true
+import_map = "./functions/follow-up-scheduler/deno.json"
+entrypoint = "./functions/follow-up-scheduler/index.ts"

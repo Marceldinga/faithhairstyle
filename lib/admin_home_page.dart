@@ -19,6 +19,10 @@ class _AdminHomePageState extends State<AdminHomePage> {
   List<Map<String, dynamic>> bookings = [];
   List<Map<String, dynamic>> services = [];
   List<Map<String, dynamic>> hairColors = [];
+  List<Map<String, dynamic>> followupMessages = [];
+  List<Map<String, dynamic>> followupConversions = [];
+  List<Map<String, dynamic>> unsubscribedCustomers = [];
+  Map<String, dynamic>? followupSettings;
 
   String selectedStatusFilter = 'All';
 
@@ -73,12 +77,43 @@ class _AdminHomePageState extends State<AdminHomePage> {
           .select()
           .order('code', ascending: true);
 
+      final followupMessagesResponse = await supabase
+          .from('followup_messages')
+          .select()
+          .order('scheduled_at', ascending: false)
+          .limit(200);
+
+      final followupConversionsResponse = await supabase
+          .from('followup_conversions')
+          .select()
+          .order('created_at', ascending: false)
+          .limit(200);
+
+      final unsubscribedResponse = await supabase
+          .from('customer_preferences')
+          .select()
+          .not('unsubscribed_at', 'is', null)
+          .order('unsubscribed_at', ascending: false);
+
+      final followupSettingsResponse = await supabase
+          .from('followup_settings')
+          .select()
+          .eq('id', true)
+          .maybeSingle();
+
       if (!mounted) return;
 
       setState(() {
         bookings = List<Map<String, dynamic>>.from(bookingsResponse);
         services = List<Map<String, dynamic>>.from(servicesResponse);
         hairColors = List<Map<String, dynamic>>.from(hairColorsResponse);
+        followupMessages =
+            List<Map<String, dynamic>>.from(followupMessagesResponse);
+        followupConversions =
+            List<Map<String, dynamic>>.from(followupConversionsResponse);
+        unsubscribedCustomers =
+            List<Map<String, dynamic>>.from(unsubscribedResponse);
+        followupSettings = followupSettingsResponse;
         loading = false;
       });
     } catch (e) {
@@ -730,6 +765,240 @@ class _AdminHomePageState extends State<AdminHomePage> {
     );
   }
 
+  Future<void> updateFollowupSetting(String key, dynamic value) async {
+    try {
+      await supabase
+          .from('followup_settings')
+          .update({
+            key: value,
+            'updated_at': DateTime.now().toIso8601String(),
+          })
+          .eq('id', true);
+      await loadAdminData();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not update follow-up settings: $e')),
+      );
+    }
+  }
+
+  Future<void> runFollowupProcessor() async {
+    try {
+      final response =
+          await supabase.functions.invoke('follow-up-scheduler');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            response.status == 200
+                ? 'Follow-up processor completed.'
+                : 'Follow-up processor returned status ${response.status}.',
+          ),
+        ),
+      );
+      await loadAdminData();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not run follow-up processor: $e')),
+      );
+    }
+  }
+
+  Widget buildFollowupDashboard() {
+    final settings = followupSettings ?? const <String, dynamic>{};
+    final enabled = settings['enabled'] == true;
+    final scheduled = followupMessages
+        .where((message) =>
+            message['status'] == 'scheduled' ||
+            message['status'] == 'sending')
+        .length;
+    final delivered = followupMessages
+        .where((message) =>
+            message['status'] == 'sent' ||
+            message['status'] == 'delivered')
+        .length;
+    final failed = followupMessages
+        .where((message) =>
+            message['status'] == 'failed' ||
+            message['status'] == 'paused')
+        .length;
+    final interested = followupMessages
+        .where((message) =>
+            message['interested_in_rebooking'] == true)
+        .length;
+    double revenue = 0;
+    for (final conversion in followupConversions) {
+      revenue += double.tryParse(
+            conversion['revenue']?.toString() ?? '0',
+          ) ??
+          0;
+    }
+
+    final cards = <Widget>[
+      _metricCard('Due/Scheduled', '$scheduled', Icons.schedule_rounded),
+      _metricCard('Delivered', '$delivered', Icons.mark_email_read_rounded),
+      _metricCard('Failed/Paused', '$failed', Icons.warning_amber_rounded),
+      _metricCard(
+        'Rebooking interest',
+        '$interested',
+        Icons.favorite_border_rounded,
+      ),
+      _metricCard(
+        'Conversions',
+        '${followupConversions.length}',
+        Icons.event_available_rounded,
+      ),
+      _metricCard(
+        'Returning revenue',
+        '\$${revenue.toStringAsFixed(2)}',
+        Icons.payments_rounded,
+      ),
+    ];
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 20),
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(color: softBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Three-Week Customer Follow-Up',
+                  style: TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                    color: darkText,
+                  ),
+                ),
+              ),
+              Switch(
+                value: enabled,
+                onChanged: (value) =>
+                    updateFollowupSetting('enabled', value),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            enabled
+                ? 'Automation is enabled, but live messaging remains disabled until a provider is configured and approved.'
+                : 'Automation is paused. No automated customer messages will be sent.',
+            style: TextStyle(color: mutedText),
+          ),
+          const SizedBox(height: 18),
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: cards,
+          ),
+          const SizedBox(height: 18),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              buildActionButton(
+                text: 'Run Processor',
+                color: primaryPink,
+                onTap: runFollowupProcessor,
+              ),
+              buildActionButton(
+                text: 'Refresh',
+                color: const Color(0xFF2563EB),
+                onTap: loadAdminData,
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'Unsubscribed customers: ${unsubscribedCustomers.length}',
+            style: TextStyle(
+              color: darkText,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 10),
+          if (followupMessages.isEmpty)
+            Text(
+              'No follow-up messages have been scheduled.',
+              style: TextStyle(color: mutedText),
+            )
+          else
+            Column(
+              children: followupMessages.take(12).map((message) {
+                final status =
+                    message['status']?.toString() ?? 'scheduled';
+                final channel =
+                    message['channel']?.toString() ?? 'unknown';
+                final scheduledAt =
+                    message['scheduled_at']?.toString() ?? 'Unknown';
+                return ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    status == 'failed'
+                        ? Icons.error_outline
+                        : Icons.message_outlined,
+                    color: status == 'failed'
+                        ? const Color(0xFFDC2626)
+                        : primaryPink,
+                  ),
+                  title: Text('$channel - $status'),
+                  subtitle: Text(
+                    '${message['response']?.toString().isNotEmpty == true ? 'Response: ${message['response']}\n' : ''}Scheduled: $scheduledAt',
+                  ),
+                );
+              }).toList(),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _metricCard(String title, String value, IconData icon) {
+    return Container(
+      width: 210,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: softPink,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, color: primaryPink),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  value,
+                  style: TextStyle(
+                    color: darkText,
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                Text(
+                  title,
+                  style: TextStyle(color: mutedText, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (loading) {
@@ -801,6 +1070,7 @@ class _AdminHomePageState extends State<AdminHomePage> {
                     const SizedBox(height: 20),
                     buildStatsGrid(),
                     const SizedBox(height: 20),
+                    buildFollowupDashboard(),
                     buildStatusFilter(),
                     const SizedBox(height: 20),
                     Container(
