@@ -917,22 +917,37 @@ function buildSalonFallbackReply(
     return `${name} — $${price}${duration ? `, ${duration} min` : ""}`;
   };
 
-  if (/\b(price|cost|how much)\b/i.test(text)) {
-    const prices = activeServices.slice(0, 6).map(formatService).filter(Boolean);
-    return prices.length
-      ? `Here are current Faith Hair Style prices: ${prices.join("; ")}.`
-      : "I can help with prices, but the live service list is temporarily unavailable.";
-  }
-
   if (/\b(book|appointment|schedule|availability|available)\b/i.test(text)) {
     return "I can help you book an appointment. Tell me the service you want, your preferred date and time, hair color, full name, phone number, and email.";
   }
 
   if (/\b(style|recommend|braid|protective|hair)\b/i.test(text)) {
-    const recommendations = activeServices.slice(0, 5).map(formatService).filter(Boolean);
+    const recommendations = activeServices
+      .filter((service) =>
+        /braid|twist|cornrow|natural|protective|knotless|lemonade|kids/i
+          .test(`${cleanString(service.name)} ${cleanString(service.category)}`)
+      )
+      .slice(0, 4)
+      .map(formatService)
+      .filter(Boolean);
+
+    if (/\b(low maintenance|low-maintenance|easy|not much maintenance|maintain)\b/i.test(text)) {
+      const match = recommendations.find((item) => /cornrows|twists/i.test(item))
+        ?? recommendations[0];
+      const askCost = /\b(price|cost|how much)\b/i.test(text);
+      return `For a low-maintenance protective style, I would recommend ${match ?? "a neat protective style"}.${askCost ? " The current salon price is included with the live service details." : ""} Tell me your preferred length, whether you have sensitive edges, and how long you want the style to last, and I can narrow down the best option for you.`;
+    }
+
     return recommendations.length
-      ? `Popular protective-style options include: ${recommendations.join("; ")}. I can show pictures and check live availability for any of these.`
-      : "I can help you choose a protective style. Tell me your preferred length, size, budget, and whether you want a low-tension style.";
+      ? `I would be happy to help you choose. Based on your current options, I recommend considering ${recommendations.join("; ")}. Each option has a different duration and maintenance level. Tell me your preferred length, budget, and how long you want the style to last, and I will narrow this down for you.`
+      : "I can help you choose a protective style. Tell me your preferred length, budget, maintenance level, and whether you have sensitive edges.";
+  }
+
+  if (/\b(price|cost|how much)\b/i.test(text)) {
+    const prices = activeServices.slice(0, 6).map(formatService).filter(Boolean);
+    return prices.length
+      ? `Here are current Faith Hair Style prices: ${prices.join("; ")}.`
+      : "I can help with prices, but the live service list is temporarily unavailable.";
   }
 
   return "Hi! I can help you choose hairstyles, view prices, check availability, or book an appointment at Faith Hair Style.";
