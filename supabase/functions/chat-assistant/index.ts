@@ -896,6 +896,48 @@ function cleanString(value: unknown): string {
   return value == null ? "" : String(value).trim();
 }
 
+function buildSalonFallbackReply(
+  customerMessage: string,
+  services: Record<string, unknown>[],
+): string {
+  const text = customerMessage.toLowerCase();
+  const activeServices = services
+    .filter((service) => service.is_active !== false)
+    .sort((a, b) => {
+      const aPrice = Number(a.price) || 0;
+      const bPrice = Number(b.price) || 0;
+      return aPrice - bPrice;
+    });
+
+  const formatService = (service: Record<string, unknown>) => {
+    const name = cleanString(service.name);
+    const price = cleanString(service.price);
+    const duration = cleanString(service.duration_minutes);
+    if (!name) return "";
+    return `${name} — $${price}${duration ? `, ${duration} min` : ""}`;
+  };
+
+  if (/\b(price|cost|how much)\b/i.test(text)) {
+    const prices = activeServices.slice(0, 6).map(formatService).filter(Boolean);
+    return prices.length
+      ? `Here are current Faith Hair Style prices: ${prices.join("; ")}.`
+      : "I can help with prices, but the live service list is temporarily unavailable.";
+  }
+
+  if (/\b(book|appointment|schedule|availability|available)\b/i.test(text)) {
+    return "I can help you book an appointment. Tell me the service you want, your preferred date and time, hair color, full name, phone number, and email.";
+  }
+
+  if (/\b(style|recommend|braid|protective|hair)\b/i.test(text)) {
+    const recommendations = activeServices.slice(0, 5).map(formatService).filter(Boolean);
+    return recommendations.length
+      ? `Popular protective-style options include: ${recommendations.join("; ")}. I can show pictures and check live availability for any of these.`
+      : "I can help you choose a protective style. Tell me your preferred length, size, budget, and whether you want a low-tension style.";
+  }
+
+  return "Hi! I can help you choose hairstyles, view prices, check availability, or book an appointment at Faith Hair Style.";
+}
+
 async function loadOptionalTableRows(
   supabase: any,
   tableNames: string[],
@@ -5062,46 +5104,23 @@ If information is unavailable, tell the customer it needs confirmation.
           hfResponse.status,
           errorText,
         );
-
-        return new Response(
-          JSON.stringify({
-            reply:
-              "I'm having trouble connecting right now. Please try again in a moment.",
-
-            dataframe: {
-              rows: [],
-            },
-
-            meta: {
-              error: true,
-              intent:
-                detectIntent(
-                  customerMessage,
-                ),
-            },
-          }),
-          {
-            status: 502,
-
-            headers: {
-              ...corsHeaders,
-              "Content-Type":
-                "application/json",
-            },
-          },
+        agentEngine = "deterministic_salon_fallback";
+        reply = buildSalonFallbackReply(
+          customerMessage,
+          services,
         );
+      } else {
+        const hfData =
+          await hfResponse.json();
+
+        reply =
+          removeThinking(
+            cleanString(
+              hfData?.choices?.[0]
+                ?.message?.content,
+            ),
+          );
       }
-
-      const hfData =
-        await hfResponse.json();
-
-      reply =
-        removeThinking(
-          cleanString(
-            hfData?.choices?.[0]
-              ?.message?.content,
-          ),
-        );
     }
 
     if (!reply) {
