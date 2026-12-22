@@ -30,12 +30,30 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
     });
 
     try {
-      await supabase.auth.signInWithPassword(
+      final response = await supabase.auth.signInWithPassword(
         email: emailController.text.trim(),
         password: passwordController.text.trim(),
       );
 
       if (!mounted) return;
+      final user = response.user;
+      final role = user?.appMetadata['role']?.toString().toLowerCase();
+      final roles = user?.appMetadata['roles'];
+      final hasOwnerRole = role == 'owner' ||
+          role == 'admin' ||
+          (roles is List &&
+              roles.any((value) =>
+                  value.toString().toLowerCase() == 'owner' ||
+                  value.toString().toLowerCase() == 'admin'));
+
+      if (!hasOwnerRole) {
+        await supabase.auth.signOut();
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('This account is not an owner or admin')),
+        );
+        return;
+      }
 
       Navigator.pushReplacement(
         context,

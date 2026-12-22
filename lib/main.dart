@@ -9,6 +9,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
+import 'admin_login_page.dart';
+import 'admin_home_page.dart';
 
 const supabaseUrl = 'https://lowqtmndtkgwmnyhqszp.supabase.co';
 const supabaseAnonKey =
@@ -50,9 +52,17 @@ const bookingStartHour = 8;
 const bookingEndHour = 20;
 const bookingIntervalMinutes = 30;
 
-// Simple owner PIN for opening the in-app live chat inbox.
-// Change this before sharing the admin side publicly.
-const ownerChatPin = '199900';
+bool isOwnerUser(User user) {
+  final role = user.appMetadata['role']?.toString().toLowerCase();
+  final roles = user.appMetadata['roles'];
+  if (role == 'owner' || role == 'admin') return true;
+  if (roles is List) {
+    return roles.any((value) =>
+        value.toString().toLowerCase() == 'owner' ||
+        value.toString().toLowerCase() == 'admin');
+  }
+  return false;
+}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -70,59 +80,17 @@ Future<void> openUrl(String url) async {
 }
 
 Future<void> openPrivateOwnerDashboard(BuildContext context) async {
-  final pinController = TextEditingController();
-
-  final allowed = await showDialog<bool>(
-    context: context,
-    builder: (dialogContext) {
-      return AlertDialog(
-        title: const Text('Owner access'),
-        content: TextField(
-          controller: pinController,
-          autofocus: true,
-          obscureText: true,
-          textInputAction: TextInputAction.done,
-          decoration: const InputDecoration(
-            labelText: 'Owner PIN',
-            prefixIcon: Icon(Icons.lock_rounded),
-          ),
-          onSubmitted: (_) {
-            Navigator.pop(
-              dialogContext,
-              pinController.text.trim() == ownerChatPin,
-            );
-          },
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              Navigator.pop(
-                dialogContext,
-                pinController.text.trim() == ownerChatPin,
-              );
-            },
-            child: const Text('Open dashboard'),
-          ),
-        ],
-      );
-    },
-  );
-
-  pinController.dispose();
   if (!context.mounted) return;
-
-  if (allowed == true) {
+  final user = Supabase.instance.client.auth.currentUser;
+  if (user != null && isOwnerUser(user)) {
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => const OwnerDashboardPage()),
+      MaterialPageRoute(builder: (_) => const AdminHomePage()),
     );
-  } else if (allowed == false) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Wrong owner PIN.')),
+  } else {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const AdminLoginPage()),
     );
   }
 }
@@ -6213,31 +6181,12 @@ class OwnerInboxGatePage extends StatefulWidget {
 }
 
 class _OwnerInboxGatePageState extends State<OwnerInboxGatePage> {
-  final pinController = TextEditingController();
-  bool unlocked = false;
-  String? error;
-
-  @override
-  void dispose() {
-    pinController.dispose();
-    super.dispose();
-  }
-
-  void unlock() {
-    final pin = pinController.text.trim();
-    if (pin == ownerChatPin) {
-      setState(() {
-        unlocked = true;
-        error = null;
-      });
-    } else {
-      setState(() => error = 'Wrong PIN. Please try again.');
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    if (unlocked) return const OwnerChatInboxPage();
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user != null && isOwnerUser(user)) {
+      return const OwnerChatInboxPage();
+    }
 
     return Scaffold(
       appBar: const BusinessAppBar(title: 'Owner Inbox'),
@@ -6259,37 +6208,22 @@ class _OwnerInboxGatePageState extends State<OwnerInboxGatePage> {
                   const PageHeader(
                     title: 'Owner Inbox',
                     subtitle:
-                        'Enter your owner PIN to open customer live chat conversations and reply inside the app.',
+                        'Sign in with an authorized owner or admin account.',
                   ),
-                  const SizedBox(height: 22),
-                  TextField(
-                    controller: pinController,
-                    autofocus: true,
-                    obscureText: true,
-                    textInputAction: TextInputAction.done,
-                    decoration: const InputDecoration(
-                      labelText: 'Owner PIN',
-                      prefixIcon: Icon(Icons.lock_rounded),
-                    ),
-                    onSubmitted: (_) => unlock(),
-                  ),
-                  if (error != null) ...[
-                    const SizedBox(height: 12),
-                    Text(
-                      error!,
-                      style: const TextStyle(
-                        color: Colors.redAccent,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
                   const SizedBox(height: 18),
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton.icon(
-                      onPressed: unlock,
-                      icon: const Icon(Icons.admin_panel_settings_rounded),
-                      label: const Text('Open Owner Inbox'),
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const AdminLoginPage(),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.login_rounded),
+                      label: const Text('Sign in'),
                       style: FilledButton.styleFrom(
                         backgroundColor: kPrimary,
                         foregroundColor: Colors.white,
@@ -6299,7 +6233,7 @@ class _OwnerInboxGatePageState extends State<OwnerInboxGatePage> {
                   ),
                   const SizedBox(height: 12),
                   const Text(
-                    'Owner access is private. Keep your PIN secure and do not display it publicly.',
+                    'Access is granted only to authenticated owner or admin accounts.',
                     style: TextStyle(color: kMuted, height: 1.4),
                   ),
                 ],

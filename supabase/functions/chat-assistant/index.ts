@@ -3218,44 +3218,13 @@ async function findBookingForAgent(
   supabase: any,
   plan: AgentPlan,
 ): Promise<AgentActionResult> {
-  if (!normalizePhone(plan.phone) && !normalizeEmail(plan.email)) {
-    return {
-      action: "find_booking",
-      performed: false,
-      status: "needs_input",
-      message: "To protect privacy, ask for the phone number or email used for the booking.",
-      missing_fields: ["phone number or email"],
-      rows: [],
-    };
-  }
-
-  try {
-    const rows = await findOwnBookingsForAgent(
-      supabase,
-      plan.phone,
-      plan.email,
-      plan.booking_id,
-    );
-
-    return {
-      action: "find_booking",
-      performed: true,
-      status: "completed",
-      message: rows.length > 0
-        ? `Found ${rows.length} matching booking(s).`
-        : "No matching booking was found with those details.",
-      rows,
-    };
-  } catch (error) {
-    console.error("AGENT FIND BOOKING ERROR:", error);
-    return {
-      action: "find_booking",
-      performed: false,
-      status: "error",
-      message: "The booking could not be checked right now. Ask the customer to try again in a moment.",
-      rows: [],
-    };
-  }
+  return {
+    action: "find_booking",
+    performed: false,
+    status: "blocked",
+    message: "Booking lookup is unavailable through chat. Use the authenticated customer or salon account flow.",
+    rows: [],
+  };
 }
 
 async function cancelBookingForAgent(
@@ -3644,11 +3613,29 @@ async function executeAgentAction(
       case "create_booking":
         return await createBookingForAgent(supabase, plan, salonClock);
       case "cancel_booking":
-        return await cancelBookingForAgent(supabase, plan);
+        return {
+          action: "cancel_booking",
+          performed: false,
+          status: "blocked",
+          message: "Booking cancellation requires an authenticated salon account.",
+          rows: [],
+        };
       case "reschedule_booking":
-        return await rescheduleBookingForAgent(supabase, plan, salonClock);
+        return {
+          action: "reschedule_booking",
+          performed: false,
+          status: "blocked",
+          message: "Rescheduling requires an authenticated salon account.",
+          rows: [],
+        };
       case "update_booking":
-        return await updateBookingForAgent(supabase, plan);
+        return {
+          action: "update_booking",
+          performed: false,
+          status: "blocked",
+          message: "Booking updates require an authenticated salon account.",
+          rows: [],
+        };
       default:
         return {
           action: "conversation",
@@ -4295,6 +4282,24 @@ Deno.serve(async (req) => {
   }
 
   try {
+    const authorization =
+      req.headers.get("authorization");
+
+    if (!authorization?.startsWith("Bearer ")) {
+      return new Response(
+        JSON.stringify({
+          error: "Authentication required.",
+        }),
+        {
+          status: 401,
+          headers: {
+            ...corsHeaders,
+            "Content-Type": "application/json",
+          },
+        },
+      );
+    }
+
     // ========================================================
     // SECRETS
     // ========================================================
